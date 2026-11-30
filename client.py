@@ -24,7 +24,8 @@ def introduce_error(message, probability):
 
 def start_client():
     client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server_address = ('192.168.237.130', 8080)  # Server IP address
+    server_ip = input("Enter server IP (default: localhost): ").strip() or "127.0.0.1"
+    server_address = (server_ip, 8080)
     client_socket.connect(server_address)
 
     while True:
