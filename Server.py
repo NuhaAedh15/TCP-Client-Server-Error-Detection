@@ -1,58 +1,61 @@
-import socket
-import struct
+import argparse
 import logging
+import socket
 
-# Setting up logging
-logging.basicConfig(level=logging.INFO)
+from protocol import calculate_checksum, validate_checksum, decode_message, recv_frame, send_frame
 
-def calculate_checksum(message):
-    checksum = 0
-    for i in range(0, len(message), 2):
-        word = (message[i] << 8) + (message[i + 1] if i + 1 < len(message) else 0)
-        checksum += word
-        checksum = (checksum & 0xffff) + (checksum >> 16)
-    return ~checksum & 0xffff
 
-def validate_checksum(message, received_checksum):
-    calculated_checksum = calculate_checksum(message)
-    return calculated_checksum == received_checksum
-
-def start_server():
-    server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server_socket.bind(('0.0.0.0', 8080))  # Listen on all interfaces
-    server_socket.listen(1)
-    
-    logging.info("Server is listening on port 8080...")
-    client_socket, addr = server_socket.accept()
-    logging.info(f"Connection established with {addr}")
-    
+def handle_client(client_socket):
     while True:
+        frame = recv_frame(client_socket)
+        if frame is None:
+            return
         try:
-            data = client_socket.recv(1024)
-            if not data:
-                break
-
-            message = data[:-2]
-            received_checksum = struct.unpack('!H', data[-2:])[0]
-            
-            if len(message.strip()) == 0:
-                logging.warning("Received an empty message.")
-                client_socket.send(b"Error: Empty message not allowed.")
+            message, received_checksum = decode_message(frame)
+        except ValueError:
+            send_frame(client_socket, b"Error: Invalid message frame.")
+            continue
+        if not validate_checksum(message, received_checksum):
+            logging.warning("Checksum mismatch.")
+            send_frame(client_socket, b"Error: Message corrupted.")
+        elif not message.strip():
+            send_frame(client_socket, b"Error: Empty message not allowed.")
+        else:
+            try:
+                message.decode("utf-8")
+            except UnicodeDecodeError:
+                send_frame(client_socket, b"Error: Invalid UTF-8 message.")
                 continue
+            logging.info("Valid message received (%d bytes).", len(message))
+            send_frame(client_socket, b"Message received correctly.")
 
-            if validate_checksum(message, received_checksum):
-                logging.info(f"Valid message received: {message.decode()}")
-                client_socket.send(b"Message received correctly.")
-            else:
-                logging.error("Checksum mismatch. Sending error response.")
-                client_socket.send(b"Error: Message corrupted.")
-        
-        except Exception as e:
-            logging.error(f"Error: {e}")
-            break
-    
-    client_socket.close()
-    server_socket.close()
+
+def start_server(host="127.0.0.1", port=8080):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
+        server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server_socket.bind((host, port))
+        server_socket.listen(1)
+        logging.info("Server listening on %s:%d", host, server_socket.getsockname()[1])
+        while True:
+            client_socket, addr = server_socket.accept()
+            with client_socket:
+                logging.info("Connection established with %s", addr)
+                client_socket.settimeout(300)
+                try:
+                    handle_client(client_socket)
+                except (OSError, EOFError, ValueError) as exc:
+                    logging.warning("Connection ended: %s", exc)
+
 
 if __name__ == "__main__":
-    start_server()
+    logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser(description="TCP checksum demo server")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    try:
+        start_server(args.host, args.port)
+    except KeyboardInterrupt:
+        logging.info("Server stopped.")
+    except OSError as exc:
+        parser.exit(1, f"Server error: {exc}\n")

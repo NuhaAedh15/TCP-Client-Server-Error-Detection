@@ -1,74 +1,95 @@
-
 # TCP Client-Server Error Detection
 
-## Project Overview
-
-A Python-based network programming application that demonstrates TCP client-server communication, message integrity verification, and simulated data corruption using a 16-bit one's complement checksum.
+A Python networking project demonstrating TCP socket communication, application-layer integrity verification, and simulated byte corruption using a 16-bit one's complement checksum.
 
 Originally developed as a Computer Networks academic team project at Imam Muhammad ibn Saud Islamic University (IMSIU).
 
 ## Features
 
-- TCP socket-based client-server communication.
-- 16-bit one's complement checksum calculation.
-- Random data corruption simulation with probabilities of 30%, 50%, and 80%.
-- Server-side checksum validation.
-- Corrupted message detection and error responses.
-- Empty message validation.
-- Configurable server IP address.
-- Graceful connection termination.
+- TCP client/server communication with length-prefixed message framing.
+- Shared 16-bit one's complement checksum implementation.
+- Simulated byte corruption at configurable probabilities (including 0%, 30%, 50%, 80%, and 100%).
+- Server-side validation, clear error responses, UTF-8 support and input limits.
+- Configurable server address and port; sequential client connections.
+- Standard-library regression tests for checksum calculations, framing and corruption detection.
 
-## Technologies Used
+## Architecture
 
-- Python 3
-- TCP/IP
-- Socket Programming
-- Struct
-- Logging
-- Virtual Machines
+```mermaid
+flowchart LR
+    A[Client message] --> B[Calculate checksum]
+    B --> C[Simulate corruption]
+    C --> D[Send framed message and original checksum]
+    D --> E[Server reads complete frame]
+    E --> F{Checksum matches?}
+    F -->|Yes| G[Validate message and acknowledge]
+    F -->|No| H[Corruption response]
+```
 
-## How It Works
+The simulation changes a payload byte **before** it is sent over TCP, while preserving the original application checksum. This demonstrates application-level error detection; it does not disable or replace TCP's built-in reliability and checksum mechanisms.
 
-1. The client establishes a TCP connection with the server.
-2. The client calculates a checksum for the original message.
-3. Random errors may be introduced into the message.
-4. The message and original checksum are transmitted to the server.
-5. The server recalculates and compares the checksum.
-6. The server returns a success or error response.
+## Getting started
 
-## How to Run
+Requires Python 3; no external packages are needed.
 
-Start the server:
+```bash
+git clone https://github.com/NuhaAedh15/TCP-Client-Server-Error-Detection.git
+cd TCP-Client-Server-Error-Detection
+python3 Server.py
+```
 
-`python3 Server.py`
+In a second terminal:
 
-Open another terminal and start the client:
+```bash
+python3 client.py
+```
 
-`python3 client.py`
+Press Enter for localhost. Enter a message, then choose an error probability. Type `quit` to disconnect and Ctrl+C in the server terminal to stop it.
 
-Press Enter to use localhost, or provide the server's IP address for communication between different machines.
+For a predictable demonstration:
 
-Enter a message and select an error probability.
+| Input | Probability | Expected server response |
+|---|---:|---|
+| Hello | 0 | Message received correctly. |
+| Hello | 1 | Error: Message corrupted. |
 
-Type `quit` to terminate the connection.
+Intermediate probabilities are random per message; they do not represent the percentage of bytes changed.
 
-## Project Structure
+For two machines on a trusted local network, run `python3 Server.py --host 0.0.0.0` on the server, then `python3 client.py --host SERVER_IP` on the client, replacing SERVER_IP with the actual IP address. Both use port 8080 by default; change it with `--port` on both sides if needed. The default server binds only to localhost.
 
-- `client.py` — Client communication, checksum calculation, and error simulation.
-- `Server.py` — Server communication, checksum validation, and response handling.
+## Protocol
 
-## Skills Demonstrated
+Requests use a four-byte unsigned big-endian length, followed by the UTF-8 payload and a two-byte big-endian checksum. Responses use a four-byte length followed by response text. The length counts the frame body only. Messages are limited to 65,536 bytes. The updated protocol requires the updated client and server together.
 
-- Network programming
-- Client-server architecture
-- Data integrity and error detection
-- Binary operations
-- Network troubleshooting
-- Python development
+## Project structure
+
+```text
+TCP-Client-Server-Error-Detection/
+├── client.py
+├── Server.py
+├── protocol.py
+├── tests/
+│   └── test_protocol.py
+├── .github/workflows/tests.yml
+├── .gitignore
+└── README.md
+```
+
+## Testing
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Tests cover known checksum values, corruption, invalid probabilities, fragmented and combined frames, long and Unicode messages, incomplete frames, and size limits.
+
+## Technologies and skills
+
+Python, TCP/IP, socket programming, binary serialization, checksums, client-server architecture, networking troubleshooting and automated testing.
 
 ## Limitations
 
-This is an educational, single-client prototype. Future improvements include TCP message framing, stronger input validation, automated testing, and multiple-client support.
+This educational prototype handles one active client at a time. The application checksum is not cryptographic authentication and cannot detect every possible corruption pattern. The protocol has no encryption or authentication; use it locally or on a trusted test network rather than exposing it to the public internet.
 
 ## Contributors
 
@@ -76,8 +97,8 @@ This is an educational, single-client prototype. Future improvements include TCP
 - Seetah Aldawas
 - Latifah Almugarry
 
-## Academic Context
+## Academic context
 
-Computer Networks — CS330
+Computer Networks — CS330, Imam Muhammad ibn Saud Islamic University (IMSIU).
 
-Imam Muhammad ibn Saud Islamic University (IMSIU)
+The original coursework has received maintenance improvements to framing, validation, documentation and testing.

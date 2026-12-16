@@ -1,54 +1,57 @@
-import socket
-import struct
-import random
+import argparse
 import logging
+import math
+import random
+import socket
 
-# Setting up logging
-logging.basicConfig(level=logging.INFO)
+from protocol import MAX_MESSAGE, calculate_checksum, encode_message, recv_frame, send_frame
 
-def calculate_checksum(message):
-    checksum = 0
-    for i in range(0, len(message), 2):
-        word = (message[i] << 8) + (message[i + 1] if i + 1 < len(message) else 0)
-        checksum += word
-        checksum = (checksum & 0xffff) + (checksum >> 16)
-    return ~checksum & 0xffff
 
 def introduce_error(message, probability):
-    if random.random() < probability:
+    if not math.isfinite(probability) or not 0 <= probability <= 1:
+        raise ValueError("Probability must be between 0 and 1")
+    if message and random.random() < probability:
         error_position = random.randint(0, len(message) - 1)
         message = bytearray(message)
         message[error_position] ^= 0xFF
-        logging.info(f"Error introduced at position {error_position}.")
-    return message
+        logging.info("Error introduced at position %d.", error_position)
+    return bytes(message)
 
-def start_client():
-    client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server_ip = input("Enter server IP (default: localhost): ").strip() or "127.0.0.1"
-    server_address = (server_ip, 8080)
-    client_socket.connect(server_address)
 
-    while True:
-        message = input("Enter message (or type 'quit' to exit): ").encode()
-        
-        if message == b'quit':
-            logging.info("Quitting the client.")
-            break
-        
-        if not message.strip():
-            logging.warning("Empty message is not allowed.")
-            continue
+def start_client(server_ip=None, port=8080):
+    if server_ip is None:
+        server_ip = input("Enter server IP (default: localhost): ").strip() or "127.0.0.1"
+    with socket.create_connection((server_ip, port), timeout=10) as client_socket:
+        while True:
+            message = input("Enter message (or type 'quit' to exit): ").encode("utf-8")
+            if message == b"quit":
+                return
+            if not message.strip() or len(message) > MAX_MESSAGE:
+                logging.warning("Enter a nonempty message of at most %d bytes.", MAX_MESSAGE)
+                continue
+            try:
+                probability = float(input("Enter error probability (0, 0.3, 0.5, 0.8, 1): "))
+                transmitted = introduce_error(message, probability)
+            except ValueError:
+                logging.warning("Enter a numeric probability between 0 and 1.")
+                continue
+            send_frame(client_socket, encode_message(transmitted, calculate_checksum(message)))
+            response = recv_frame(client_socket)
+            if response is None:
+                logging.info("Server closed the connection.")
+                return
+            logging.info("Server response: %s", response.decode("utf-8"))
 
-        checksum = calculate_checksum(message)
-        probability = float(input("Enter error probability (0.3, 0.5, 0.8): "))
-        message_with_error = introduce_error(message, probability)
-
-        client_socket.send(message_with_error + struct.pack('!H', checksum))
-        
-        response = client_socket.recv(1024)
-        logging.info(f"Server response: {response.decode()}")
-
-    client_socket.close()
 
 if __name__ == "__main__":
-    start_client()
+    logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser(description="TCP checksum demo client")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    try:
+        start_client(args.host, args.port)
+    except (KeyboardInterrupt, EOFError):
+        logging.info("Client stopped.")
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Client error: {exc}\n")
