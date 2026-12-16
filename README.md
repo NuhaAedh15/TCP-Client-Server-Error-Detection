@@ -2,7 +2,7 @@
 
 A Python networking project demonstrating TCP socket communication, application-layer integrity verification, and simulated byte corruption using a 16-bit one's complement checksum.
 
-Originally developed as a Computer Networks academic team project at Imam Muhammad ibn Saud Islamic University (IMSIU).
+Originally developed as a Computer Networks academic team project 
 
 ## Features
 
