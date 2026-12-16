@@ -99,6 +99,6 @@ This educational prototype handles one active client at a time. The application 
 
 ## Academic context
 
-Computer Networks — CS330, Imam Muhammad ibn Saud Islamic University (IMSIU).
+Computer Networks — CS330
 
 The original coursework has received maintenance improvements to framing, validation, documentation and testing.
